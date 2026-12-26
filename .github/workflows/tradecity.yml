@@ -7,6 +7,12 @@ on:
     - cron: "37 21 * * 0-4"
     - cron: "37 1,5,9,11 * * 1-5"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: check only tests things, cloud trades
+        type: choice
+        options: [check, cloud]
+        default: check
 permissions:
   contents: write
 concurrency:
@@ -20,7 +26,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: ${{ fromJSON(inputs.mode == 'check' && '[1]' || '[1, 2, 3, 4]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +60,7 @@ jobs:
           ( while sleep 600; do save; done ) &
           saver=$!
           code=0
-          timeout 335m python -u larpbot.py cloud || code=$?
+          timeout 335m python -u larpbot.py ${{ inputs.mode || 'cloud' }} || code=$?
           kill $saver || true
           save
           git push -q || true

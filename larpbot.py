@@ -735,6 +735,27 @@ def alpaca():
     print(f"done, made ${total:+,.2f} today, balance ${after:,.2f}")
 
 
+# makes sure everything it needs works, doesn't place any orders
+def check():
+    keys = load_keys()
+    account = ask(keys, "GET", "/v2/account")
+    print(f"account: ${float(account['equity']):,.2f}, {account['status']},"
+          f" shorting {'on' if account['shorting_enabled'] else 'OFF'}")
+    print("open positions:", len(ask(keys, "GET", "/v2/positions")))
+    print("bot trades today:", len(get_trades(keys, datetime.now(NY).date())))
+    last = ask(keys, "GET", "/v2/stocks/SPY/trades/latest?feed=iex",
+               base=PRICES)
+    print("last SPY price:", last["trade"]["p"])
+    other = alpaca_data(keys, STOCKS, 60)
+    print("\nAlpaca prices:", len(other), "stocks,",
+          len(all_days(other)), "days")
+    test(other, "test")
+    yahoo = get_data(STOCKS)
+    print("\nYahoo prices:", len(yahoo), "stocks,",
+          len(all_days(yahoo)), "days")
+    test(yahoo, "test")
+
+
 # waits for the next open, then trades, GitHub runs this one
 def cloud():
     keys = load_keys()
@@ -845,6 +866,8 @@ if __name__ == "__main__":
         live()
     elif mode == "alpaca":
         alpaca()
+    elif mode == "check":
+        check()
     elif mode == "cloud":
         cloud()
     elif mode == "auto":
