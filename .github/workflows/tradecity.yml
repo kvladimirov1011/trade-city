@@ -1,0 +1,63 @@
+name: Trade City
+# paper trades the day trading bot
+# GitHub often starts these hours late, so there are a few tries overnight
+# and the bot waits for the market to open. Only one runs at a time.
+on:
+  schedule:
+    - cron: "37 21 * * 0-4"
+    - cron: "37 1,5,9,11 * * 1-5"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tradecity
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      # one job can't last a whole day, so the next one picks up the trades
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -q -r requirements.txt
+      - name: Trade
+        env:
+          TRADECITY_KEY: ${{ secrets.TRADECITY_KEY }}
+          TRADECITY_SECRET: ${{ secrets.TRADECITY_SECRET }}
+        run: |
+          git config user.name "Trade City bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -z "$TRADECITY_KEY" ]; then
+            echo "add TRADECITY_KEY and TRADECITY_SECRET in the repo's secrets"
+            exit 1
+          fi
+          save() {
+            for f in trade_state.js alpaca_trades.csv; do
+              [ -f "$f" ] && git add "$f"
+            done
+            git diff --cached --quiet && return 0
+            git commit -qm "Update Trade City"
+            git pull -q --rebase && git push -q || echo "could not save, will retry"
+          }
+          # save the city every 10 minutes while it trades
+          ( while sleep 600; do save; done ) &
+          saver=$!
+          code=0
+          timeout 335m python -u larpbot.py cloud || code=$?
+          kill $saver || true
+          save
+          git push -q || true
+          # 124 means time ran out and the next part takes over
+          [ $code -eq 124 ] && exit 0
+          exit $code

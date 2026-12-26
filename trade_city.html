@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade City</title>
+<style>
+:root { --ink:#f3ead9; --dim:#a99fb0; --up:#5fe3a1; --down:#ff6b5e; --gold:#ffc65c;
+  --panel:rgba(22,14,32,.86); --line:rgba(255,198,92,.25); }
+* { box-sizing:border-box; margin:0; }
+html,body { height:100%; overflow:hidden; background:#140c1e; color:var(--ink);
+  font:15px/1.4 "Avenir Next","Segoe UI",Roboto,sans-serif; }
+canvas { display:block; touch-action:none; cursor:grab; }
+#labels { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+.tag { position:absolute; left:0; top:0; white-space:nowrap; font-weight:600; font-size:12px;
+  color:#cfc4d6; text-shadow:0 1px 4px #000; text-align:center; }
+.tag.on { background:var(--panel); border:1px solid var(--c); border-radius:4px;
+  padding:3px 8px; color:var(--ink); font-size:13px; z-index:2; }
+.tag b { color:var(--c); font-variant-numeric:tabular-nums; }
+#top { position:fixed; top:0; left:0; right:0; padding:18px 22px; display:flex;
+  justify-content:space-between; gap:16px; pointer-events:none; z-index:3;
+  background:linear-gradient(rgba(20,12,30,.85),transparent); padding-bottom:50px; }
+h1 { font-size:26px; font-weight:800; line-height:1.1; color:var(--gold); }
+#mode { color:var(--dim); font-size:14px; margin-top:4px; max-width:34ch; }
+#money { text-align:right; }
+#balance { font-size:30px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
+#stats { font-size:14px; color:var(--dim); margin-top:4px; }
+#stats b { font-variant-numeric:tabular-nums; }
+#bottom { position:fixed; left:22px; right:22px; bottom:16px; max-width:860px; margin:0 auto;
+  background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px;
+  display:grid; grid-template-columns:auto 1fr auto; gap:4px 14px; align-items:center; z-index:3; }
+button { font:inherit; color:var(--ink); background:none; border:1px solid var(--line);
+  border-radius:4px; min-width:44px; min-height:44px; padding:0 12px; cursor:pointer; }
+button:hover { border-color:var(--gold); }
+button:focus-visible,input:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+#track { min-width:0; }
+#curve { display:block; width:100%; height:34px; overflow:visible; }
+#slider { width:100%; accent-color:var(--gold); display:block; height:22px; }
+#date { font-size:14px; font-variant-numeric:tabular-nums; min-width:84px; text-align:right; }
+#panel { position:fixed; right:22px; top:112px; width:300px; max-height:calc(100% - 250px);
+  overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+  padding:14px; z-index:4; }
+#panel[hidden] { display:none; }
+#panel header { display:flex; justify-content:space-between; align-items:center; }
+#panel h2 { font-size:20px; }
+#panel p { color:var(--dim); font-size:14px; margin-bottom:8px; }
+table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+td { padding:5px 0; border-top:1px solid rgba(255,255,255,.08); }
+td:last-child { text-align:right; font-weight:600; }
+.up { color:var(--up); } .down { color:var(--down); }
+@media (max-width:640px) {
+  #top { padding:14px; } h1 { font-size:21px; } #balance { font-size:23px; }
+  #mode,#stats { font-size:12.5px; }
+  #bottom { left:10px; right:10px; bottom:10px; padding:8px 10px; gap:4px 10px; }
+  #date { min-width:70px; font-size:13px; }
+  #panel { left:10px; right:10px; width:auto; top:auto; bottom:104px; max-height:42%; }
+  .tag { font-size:10.5px; } .tag.on { font-size:11px; padding:2px 6px; }
+}
+</style>
+</head>
+<body>
+<div id="labels"></div>
+<div id="top">
+  <div><h1>Trade City</h1><div id="mode"></div></div>
+  <div id="money"><div id="balance"></div><div id="stats"></div></div>
+</div>
+<section id="panel" hidden aria-live="polite">
+  <header><h2 id="pname"></h2><button id="close">Close</button></header>
+  <p id="pinfo"></p><table><tbody id="rows"></tbody></table>
+</section>
+<div id="bottom">
+  <button id="play">Play</button>
+  <div id="track">
+    <svg id="curve" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <input id="slider" type="range" min="0" max="0" value="0" aria-label="Trading day">
+  </div>
+  <div id="date"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const usd = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US",
+  { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = n => (n >= 0 ? "+" : "") + usd(n);
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- data ----------
+// larpbot.py writes trade_state.js next to this page. Without it, show made up numbers.
+function sample() {
+  let s = 7;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const stocks = ["SPY","QQQ","AAPL","MSFT","NVDA","AMD","TSLA","META",
+    "AMZN","GOOGL","NFLX","AVGO","PLTR","COIN","JPM","XOM"];
+  const trades = [], days = [];
+  for (let d = 0; d < 30; d++) {
+    const date = "Day " + (d + 1);
+    days.push(date);
+    for (const stock of [...stocks].sort(() => rnd() - .5).slice(0, 5)) {
+      const win = rnd() < .24;
+      trades.push({ date, stock, side: rnd() < .5 ? "long" : "short", open: false,
+        money: win ? 20 + rnd() * 90 : -6 - rnd() * 18,
+        reason: win ? "end of day" : "stop loss" });
+    }
+  }
+  return { mode: "sample", start: 10000, stocks, days, trades };
+}
+const MODES = {
+  sample: "Sample with made up trades. Run larpbot.py to see yours.",
+  demo: "Demo on random prices, not real results.",
+  test: "Fake money, tested on real past prices.",
+  live: "Fake money, live paper trading.",
+  alpaca: "Fake money, live on your Alpaca paper account."
+};
+let state = sample(), day = 0, stamp = null, playing = false, chosen = null;
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(renderer.domElement);
+const FOG = new THREE.Color(0x2b1636);
+const scene = new THREE.Scene();
+scene.background = FOG;
+const camera = new THREE.PerspectiveCamera(42, 1, 1, 600);
+
+// night sky with a sunset band
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  vertexShader: "varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+  fragmentShader: `varying vec3 p; void main(){ float h=p.y/400.;
+    vec3 c=mix(vec3(.169,.086,.212),vec3(.42,.16,.2),smoothstep(-.01,.05,h));
+    c=mix(c,vec3(.05,.03,.09),smoothstep(.05,.45,h)); gl_FragColor=vec4(c,1.); }`
+})));
+
+// windows are drawn from world position, so they never stretch as towers grow
+function buildingMaterial(trim) {
+  return new THREE.ShaderMaterial({
+    extensions: { derivatives: true },
+    uniforms: { trim: { value: trim }, fog: { value: FOG }, glow: { value: 0 } },
+    vertexShader: `varying vec3 w; varying vec3 n; varying float d; varying float id;
+      void main(){ mat4 m=modelMatrix;
+      #ifdef USE_INSTANCING
+        m=modelMatrix*instanceMatrix;
+      #endif
+      vec4 q=m*vec4(position,1.); w=q.xyz; n=normal; id=floor(m[3].x*3.)+floor(m[3].z*7.);
+      vec4 v=viewMatrix*q; d=-v.z; gl_Position=projectionMatrix*v; }`,
+    fragmentShader: `uniform vec3 trim; uniform vec3 fog; uniform float glow;
+      varying vec3 w; varying vec3 n; varying float d; varying float id;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      void main(){
+        float side=abs(n.x)>.5?w.z:w.x;
+        vec2 g=vec2(side*1.5,w.y*1.15), c=floor(g), f=fract(g), a=fwidth(g);
+        float lit=step(.6,hash(c+id+n.xz*9.));
+        vec2 s=smoothstep(vec2(.2)-a*.5,vec2(.2)+a*.5,f)*(1.-smoothstep(vec2(.76)-a*.5,vec2(.76)+a*.5,f));
+        float win=s.x*s.y*lit;
+        win=mix(win,.11,smoothstep(.35,.9,max(a.x,a.y)));
+        vec3 base=mix(vec3(.075,.05,.11),vec3(.12,.075,.15),abs(n.x));
+        vec3 warm=mix(vec3(1.,.72,.38),vec3(1.,.9,.7),hash(c.yx+id));
+        vec3 col=base+trim*glow*(.1+.16*exp(-w.y*.12))+warm*win*.85;
+        if(n.y>.5) col=vec3(.1,.065,.14)+trim*glow*.12;
+        gl_FragColor=vec4(mix(col,fog,smoothstep(75.,230.,d)),1.); }`
+  });
+}
+const box = new THREE.BoxGeometry(1, 1, 1);
+box.translate(0, .5, 0);
+
+// streets
+const ground = new THREE.Mesh(new THREE.CircleGeometry(390, 64), new THREE.ShaderMaterial({
+  extensions: { derivatives: true }, uniforms: { fog: { value: FOG } },
+  vertexShader: "varying vec3 w; varying float d; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; vec4 v=viewMatrix*vec4(w,1.); d=-v.z; gl_Position=projectionMatrix*v; }",
+  fragmentShader: `uniform vec3 fog; varying vec3 w; varying float d;
+    void main(){ vec2 g=abs(fract(w.xz/16.+.5)-.5)*16.;
+      float road=1.-smoothstep(1.4,1.7,min(g.x,g.y));
+      float edge=(1.-smoothstep(0.,.18+fwidth(w.x),abs(min(g.x,g.y)-1.7)));
+      vec3 c=mix(vec3(.07,.045,.1),vec3(.035,.022,.055),road)+vec3(1.,.6,.25)*edge*.3;
+      gl_FragColor=vec4(mix(c,fog,smoothstep(75.,230.,d)),1.); }`
+}));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// the rest of the city, just scenery
+let seed = 3;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const spots = [];
+for (let x = -9; x < 9; x++) for (let z = -9; z < 9; z++) {
+  const cx = x * 16 + 8, cz = z * 16 + 8, far = Math.max(Math.abs(cx), Math.abs(cz));
+  if (far < 36) continue;
+  for (let i = 0; i < 4; i++) {
+    if (rand() < .22) continue;
+    const tall = far < 60 ? 2 + rand() * 5 : 3 + rand() * rand() * 26;
+    spots.push([cx + (i % 2 ? 2.9 : -2.9), cz + (i > 1 ? 2.9 : -2.9), 3 + rand() * 2.2, tall]);
+  }
+}
+const filler = new THREE.InstancedMesh(box, buildingMaterial(new THREE.Color(0)), spots.length);
+filler.frustumCulled = false;
+spots.forEach(([x, z, w, h], i) => filler.setMatrixAt(i,
+  new THREE.Matrix4().makeScale(w, h, w).setPosition(x, 0, z)));
+scene.add(filler);
+
+// cars
+const CARS = 170, cars = [], carPos = new Float32Array(CARS * 3), carCol = new Float32Array(CARS * 3);
+for (let i = 0; i < CARS; i++) {
+  const way = rand() < .5 ? 1 : -1;
+  cars.push({ road: Math.floor(rand() * 9 - 4) * 16 + way * .7, at: rand() * 180 - 90, v: way * (5 + rand() * 6), x: rand() < .5 });
+  carCol.set(way > 0 ? [1, .9, .7] : [1, .25, .2], i * 3);
+}
+const carGeo = new THREE.BufferGeometry();
+carGeo.setAttribute("position", new THREE.BufferAttribute(carPos, 3));
+carGeo.setAttribute("color", new THREE.BufferAttribute(carCol, 3));
+const carPoints = new THREE.Points(carGeo, new THREE.PointsMaterial({ size: .7, vertexColors: true }));
+carPoints.frustumCulled = false;
+scene.add(carPoints);
+
+// the bank: a stack of coins in the middle, one more coin for every $25 made
+const coinGeo = new THREE.CylinderGeometry(3, 3, .42, 40);
+const coins = [];
+for (let i = 0; i < 70; i++) {
+  const c = new THREE.Mesh(coinGeo, [
+    new THREE.MeshBasicMaterial({ color: i % 2 ? 0xd9942f : 0xf0b34a }),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a }),
+    new THREE.MeshBasicMaterial({ color: 0x5a3a14 })]);
+  c.position.set((rand() - .5) * .3, .3 + i * .48, (rand() - .5) * .3);
+  coins.push(c);
+  scene.add(c);
+}
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(5.2, 48), new THREE.MeshBasicMaterial({ color: 0x3a2433 }));
+plaza.rotation.x = -Math.PI / 2;
+plaza.position.y = .05;
+scene.add(plaza);
+
+// ---------- stock towers ----------
+const UP = new THREE.Color(0x3fe08f), DOWN = new THREE.Color(0xff5548), FLAT = new THREE.Color(0x9a8aa8);
+let towers = [];
+function makeTowers() {
+  towers.forEach(t => { scene.remove(t.group); t.tag.remove(); });
+  const lots = [];
+  for (const z of [-24, -8, 8, 24]) for (const x of [-24, -8, 8, 24]) lots.push([x, z]);
+  towers = state.stocks.slice(0, 16).map((stock, i) => {
+    const group = new THREE.Group(), trim = new THREE.Color().copy(FLAT);
+    const mat = buildingMaterial(trim), edge = new THREE.MeshBasicMaterial({ color: trim });
+    mat.uniforms.glow.value = 1;
+    const width = [8, 5.8, 3.6].map(w => w * (.9 + (i * 7 % 5) * .035));
+    const tiers = width.map(w => {
+      const m = new THREE.Mesh(box, mat), cap = new THREE.Mesh(box, edge);
+      m.scale.set(w, 1, w);
+      cap.scale.set(w + .35, .4, w + .35);
+      m.userData.i = cap.userData.i = i;
+      group.add(m, cap);
+      return [m, cap];
+    });
+    // arrow over the roof: up means long, down means short
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3, 4), new THREE.MeshBasicMaterial({ color: 0xffc65c }));
+    group.add(arrow);
+    // nudge the middle four out so the bank has room
+    const out = v => v + Math.sign(v) * (Math.abs(v) < 10 ? 1.6 : 0);
+    group.position.set(out(lots[i][0]), 0, out(lots[i][1]));
+    scene.add(group);
+    const tag = document.createElement("div");
+    tag.className = "tag";
+    $("labels").append(tag);
+    return { stock, group, trim, edge, tiers, arrow, tag, h: .5, goal: 10, color: FLAT };
+  });
+}
+
+// ---------- showing one day ----------
+const upTo = i => { const ok = new Set(state.days.slice(0, i + 1)); return state.trades.filter(t => ok.has(t.date)); };
+function show() {
+  const seen = upTo(day), date = state.days[day];
+  const total = seen.reduce((a, t) => a + t.money, 0);
+  const closed = seen.filter(t => !t.open), wins = closed.filter(t => t.money > 0).length;
+  const sums = towers.map(t => seen.filter(x => x.stock === t.stock).reduce((a, x) => a + x.money, 0));
+  // same scale for the whole replay so heights can be compared
+  towers.forEach((t, i) => {
+    t.goal = sums[i] >= 0 ? 10 + 24 * sums[i] / state.scale : Math.max(2, 10 + 8 * sums[i] / state.scale);
+    t.color = !seen.some(x => x.stock === t.stock) ? FLAT : sums[i] >= 0 ? UP : DOWN;
+    const now = state.trades.find(x => x.stock === t.stock && x.date === date);
+    t.now = now;
+    t.arrow.visible = !!now;
+    if (now) t.arrow.rotation.x = now.side === "long" ? 0 : Math.PI;
+    t.tag.className = now ? "tag on" : "tag";
+    t.tag.style.setProperty("--c", now && now.money < 0 ? "var(--down)" : "var(--up)");
+    t.tag.textContent = t.stock;
+    if (now) {
+      const b = document.createElement("b");
+      b.textContent = signed(now.money);
+      t.tag.append(" " + now.side + (now.open ? ", open " : " "), b);
+    }
+    t.w = t.tag.offsetWidth;
+  });
+  const stack = Math.round(Math.max(3, Math.min(70, 16 + total / 25)));
+  coins.forEach((c, i) => c.visible = i < stack);
+
+  $("mode").textContent = MODES[state.mode] || "";
+  $("balance").textContent = usd(state.start + total);
+  $("stats").replaceChildren();
+  const b = document.createElement("b");
+  b.className = total >= 0 ? "up" : "down";
+  b.textContent = signed(total);
+  $("stats").append(b, `, ${closed.length} trades` + (closed.length ? `, ${Math.round(wins / closed.length * 100)}% won` : ""));
+  $("date").textContent = date || "No trades yet";
+  $("slider").value = day;
+  drawCurve();
+  if (chosen) showPanel(chosen);
+}
+function drawCurve() {
+  const n = state.days.length;
+  if (!n) return $("curve").replaceChildren();
+  const pts = [0];
+  state.days.forEach(d => pts.push(pts[pts.length - 1] + state.trades.filter(t => t.date === d).reduce((a, t) => a + t.money, 0)));
+  const lo = Math.min(...pts), hi = Math.max(...pts), y = v => 31 - 28 * (v - lo) / ((hi - lo) || 1);
+  const line = (from, to, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${
+    pts.slice(from, to + 1).map((v, i) => `${(i + from) / n * 100},${y(v)}`).join(" ")}"/>`;
+  $("curve").innerHTML = `<line x1="0" x2="100" y1="${y(0)}" y2="${y(0)}" stroke="#fff" stroke-opacity=".2" vector-effect="non-scaling-stroke"/>`
+    + line(day + 1, n, "#6d5f78") + line(0, day + 1, "#ffc65c");
+}
+function showPanel(stock) {
+  chosen = stock;
+  const list = upTo(day).filter(t => t.stock === stock).reverse();
+  const sum = list.reduce((a, t) => a + t.money, 0);
+  $("pname").textContent = stock;
+  $("pinfo").textContent = list.length ? `${signed(sum)} over ${list.length} trade${list.length > 1 ? "s" : ""}` : "Not traded yet";
+  $("rows").replaceChildren(...list.map(t => {
+    const tr = document.createElement("tr");
+    [t.date, t.side, t.reason, signed(t.money)].forEach(x => tr.insertCell().textContent = x);
+    tr.lastChild.className = t.money >= 0 ? "up" : "down";
+    return tr;
+  }));
+  $("panel").hidden = false;
+}
+function load(next, first) {
+  const atEnd = first || day >= state.days.length - 1, sameCity = towers.length && next.stocks.join() === state.stocks.join();
+  state = next;
+  // biggest total any stock ever reaches, used for tower heights
+  const run = {};
+  state.scale = 40;
+  state.trades.forEach(t => { run[t.stock] = (run[t.stock] || 0) + t.money; state.scale = Math.max(state.scale, Math.abs(run[t.stock])); });
+  if (!sameCity) makeTowers();
+  $("slider").max = Math.max(0, state.days.length - 1);
+  day = atEnd ? Math.max(0, state.days.length - 1) : Math.min(day, state.days.length - 1);
+  show();
+}
+// check for new numbers from the bot every 5 seconds
+function poll() {
+  const s = document.createElement("script");
+  s.src = "trade_state.js?" + Date.now();
+  s.onload = () => {
+    s.remove();
+    if (window.TRADES && (!stamp || window.TRADES.updated > stamp)) { const first = stamp === null; stamp = window.TRADES.updated; load(window.TRADES, first); }
+  };
+  s.onerror = () => s.remove();
+  document.head.append(s);
+}
+
+// the copy of the bot on GitHub saves its numbers here
+const CLOUD = "https://raw.githubusercontent.com/kvladimirov1011/trade-city/main/trade_state.js";
+async function pollCloud() {
+  try {
+    const got = await fetch(CLOUD + "?" + Date.now());
+    if (!got.ok) return;
+    const text = await got.text(), next = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    if (!stamp || next.updated > stamp) { const first = stamp === null; stamp = next.updated; load(next, first); }
+  } catch (e) { /* no internet or not set up yet */ }
+}
+
+// ---------- controls ----------
+let timer;
+function stop() { playing = false; clearInterval(timer); $("play").textContent = "Play"; }
+$("play").onclick = () => {
+  if (playing) return stop();
+  if (day >= state.days.length - 1) day = 0;
+  playing = true;
+  $("play").textContent = "Pause";
+  show();
+  timer = setInterval(() => { if (day >= state.days.length - 1) return stop(); day++; show(); }, 900);
+};
+$("slider").oninput = e => { stop(); day = +e.target.value; show(); };
+$("close").onclick = () => { chosen = null; $("panel").hidden = true; };
+addEventListener("keydown", e => { if (e.key === "Escape") $("close").click(); });
+
+let yaw = .62, pitch = .56, dist = innerWidth < innerHeight ? 128 : 104, moved = 0, touched = false;
+const fingers = new Map(), el = renderer.domElement;
+el.onpointerdown = e => { el.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0; touched = true; };
+el.onpointermove = e => {
+  const was = fingers.get(e.pointerId);
+  if (!was) return;
+  const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  if (fingers.size === 2) {
+    const before = gap();
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    zoom(before / Math.max(1, gap()));
+    moved = 99;
+    return;
+  }
+  const dx = e.clientX - was[0], dy = e.clientY - was[1];
+  moved += Math.abs(dx) + Math.abs(dy);
+  yaw -= dx * .005;
+  pitch = Math.max(.16, Math.min(1.35, pitch + dy * .004));
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+};
+el.onpointerup = e => {
+  fingers.delete(e.pointerId);
+  if (moved > 6) return;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  const hit = ray.intersectObjects(towers.flatMap(t => t.tiers.flat()))[0];
+  if (hit) showPanel(towers[hit.object.userData.i].stock); else $("close").click();
+};
+el.onpointercancel = e => fingers.delete(e.pointerId);
+const zoom = k => dist = Math.max(45, Math.min(150, dist * k));
+el.addEventListener("wheel", e => { e.preventDefault(); touched = true; zoom(Math.exp(e.deltaY * .001)); }, { passive: false });
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 62 : 42;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+
+// ---------- every frame ----------
+const v = new THREE.Vector3();
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000), ease = calm ? 1 : 1 - Math.exp(-dt * 5);
+  last = now;
+  if (!touched && !calm) yaw += dt * .035;
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 4, Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(0, 4, 0);
+  camera.updateMatrixWorld();
+
+  towers.forEach(t => {
+    t.h += (t.goal - t.h) * ease;
+    t.trim.lerp(t.color, ease);
+    t.edge.color.copy(t.trim);
+    let y = 0;
+    [.55, .28, .17].forEach((part, i) => {
+      const [m, cap] = t.tiers[i];
+      m.position.y = y;
+      m.scale.y = t.h * part;
+      y += t.h * part;
+      cap.position.y = y - .55;
+    });
+    t.arrow.position.y = y + 3.4 + (calm ? 0 : Math.sin(now / 400) * .4);
+    v.set(t.group.position.x, y + (t.now ? 6.2 : 1.6), t.group.position.z).project(camera);
+    t.x = (v.x + 1) / 2 * innerWidth;
+    t.y = (1 - v.y) / 2 * innerHeight;
+  });
+  // today's trades get their labels first, then any other name that still fits
+  const taken = [];
+  const free = b => !taken.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  [...towers].sort((a, b) => !!b.now - !!a.now).forEach(t => {
+    const w = t.w / 2 + 3, high = t.now ? 30 : 20;
+    const x = t.now ? Math.max(w + 4, Math.min(innerWidth - w - 4, t.x)) : t.x;
+    let y = t.y, spot = [x - w, y - high, x + w, y];
+    for (let i = 0; t.now && i < 14 && !free(spot); i++) { y -= 14; spot = [x - w, y - high, x + w, y]; }
+    const ok = t.now || free(spot);
+    if (ok) taken.push(spot);
+    t.tag.style.opacity = ok ? 1 : 0;
+    t.tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+  });
+  cars.forEach((c, i) => {
+    if (!calm) c.at += c.v * dt;
+    if (Math.abs(c.at) > 90) c.at = -Math.sign(c.at) * 90;
+    carPos.set(c.x ? [c.at, .4, c.road] : [c.road, .4, c.at], i * 3);
+  });
+  carGeo.attributes.position.needsUpdate = true;
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+resize();
+load(state, true);
+poll();
+setInterval(poll, 5000);
+pollCloud();
+setInterval(pollCloud, 60000);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
