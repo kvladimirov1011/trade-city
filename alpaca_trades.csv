@@ -1,0 +1,6 @@
+date,stock,side,shares,entry,exit,reason,profit,balance
+2026-12-28,SPY,long,2.0,735.72,735.51,stop loss,-0.41,9999.59
+2026-12-28,PLTR,short,9.0,204.0,206.2,stop loss,-19.8,9979.79
+2026-12-28,NVDA,long,14.0,138.28,138.29,trailing stop,0.82,9980.61
+2026-12-28,AVGO,short,5.0,394.9,400.5,stop loss,-27.98,9952.63
+2026-12-28,COIN,long,20.0,97.59,96.98,stop loss,-12.21,9940.42
