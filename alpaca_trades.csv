@@ -9,3 +9,8 @@ date,stock,side,shares,entry,exit,reason,profit,balance
 2026-12-29,PLTR,long,9.0,207.53,206.88,stop loss,-5.82,9944.21
 2026-12-29,XOM,long,12.0,162.5,161.88,stop loss,-7.38,9936.83
 2026-12-29,AAPL,long,5.0,344.87,344.07,stop loss,-4.0,9932.83
+2026-12-30,AMD,short,4.0,482.0,475.94,trailing stop,24.24,9956.86
+2026-12-30,COIN,short,20.0,96.56,93.08,end of day,69.7,10026.56
+2026-12-30,NVDA,short,14.0,138.59,136.63,end of day,27.47,10054.03
+2026-12-30,PLTR,long,9.0,211.75,213.77,trailing stop,18.18,10072.21
+2026-12-30,GOOGL,short,7.0,283.2,281.94,trailing stop,8.83,10081.04
