@@ -14,3 +14,8 @@ date,stock,side,shares,entry,exit,reason,profit,balance
 2026-12-30,NVDA,short,14.0,138.59,136.63,end of day,27.47,10054.03
 2026-12-30,PLTR,long,9.0,211.75,213.77,trailing stop,18.18,10072.21
 2026-12-30,GOOGL,short,7.0,283.2,281.94,trailing stop,8.83,10081.04
+2026-12-31,QQQ,short,3.0,666.05,660.49,trailing stop,16.67,10097.5
+2026-12-31,SPY,short,2.0,726.25,721.68,trailing stop,9.14,10106.64
+2026-12-31,AAPL,short,5.0,337.55,336.89,end of day,3.31,10109.95
+2026-12-31,PLTR,short,9.0,213.2,209.24,trailing stop,35.64,10145.59
+2026-12-31,COIN,long,20.0,97.63,96.28,stop loss,-27.0,10118.59
